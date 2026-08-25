@@ -3,11 +3,27 @@ import { useParams, Link, Navigate } from 'react-router-dom';
 import { getJobById, getCandidatesForJob, addToRecentlyViewed, getCurrentUser } from '../services/dataService';
 import { rankCandidatesWithAI } from '../services/geminiService';
 import { Job, Candidate, MatchResult } from '../types';
+import LoadingState from '../components/LoadingState';
+import { StrengthTags, TagList } from '../components/Tag';
+import { getScoreBadgeClass } from '../utils/score';
 import { 
   ArrowLeft, MapPin, DollarSign, Calendar, 
-  CheckCircle, Bot, Loader2, ExternalLink,
-  BrainCircuit, Sparkles
+  CheckCircle, Bot, ExternalLink,
+  BrainCircuit
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+
+const JobMeta: React.FC<{ icon: LucideIcon; label: string; value: string }> = ({ icon: Icon, label, value }) => (
+  <div className="flex items-center gap-3">
+    <div className="bg-white p-2 rounded-lg shadow-sm text-gray-400">
+      <Icon className="w-5 h-5" />
+    </div>
+    <div>
+      <p className="text-xs text-gray-500 uppercase font-semibold">{label}</p>
+      <p className="font-medium text-gray-900">{value}</p>
+    </div>
+  </div>
+);
 
 const JobDetail: React.FC = () => {
   const { jobId } = useParams<{ jobId: string }>();
@@ -57,9 +73,7 @@ const JobDetail: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-gray-50">
-        <Loader2 className="w-12 h-12 text-primary animate-spin" />
-      </div>
+      <LoadingState className="flex h-screen items-center justify-center bg-gray-50" />
     );
   }
 
@@ -102,33 +116,9 @@ const JobDetail: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8 p-6 bg-gray-50 rounded-xl border border-gray-100">
-            <div className="flex items-center gap-3">
-              <div className="bg-white p-2 rounded-lg shadow-sm text-gray-400">
-                <MapPin className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 uppercase font-semibold">Location</p>
-                <p className="font-medium text-gray-900">{job.location}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="bg-white p-2 rounded-lg shadow-sm text-gray-400">
-                <DollarSign className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 uppercase font-semibold">Pay Rate</p>
-                <p className="font-medium text-gray-900">{job.payRate}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="bg-white p-2 rounded-lg shadow-sm text-gray-400">
-                <Calendar className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 uppercase font-semibold">Posted</p>
-                <p className="font-medium text-gray-900">{job.postedDate}</p>
-              </div>
-            </div>
+            <JobMeta icon={MapPin} label="Location" value={job.location} />
+            <JobMeta icon={DollarSign} label="Pay Rate" value={job.payRate} />
+            <JobMeta icon={Calendar} label="Posted" value={job.postedDate} />
           </div>
 
           <div className="prose prose-blue max-w-none text-gray-600 mb-8">
@@ -148,13 +138,7 @@ const JobDetail: React.FC = () => {
 
           <div className="border-t border-gray-100 pt-6">
               <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wide mb-3">Required Skills</h3>
-              <div className="flex flex-wrap gap-2">
-                {job.skills.map((skill, i) => (
-                  <span key={i} className="px-3 py-1 bg-gray-100 text-gray-700 rounded-md text-sm font-medium">
-                    {skill}
-                  </span>
-                ))}
-              </div>
+              <TagList labels={job.skills} variant="skillGray" className="flex flex-wrap gap-2" />
           </div>
         </div>
 
@@ -179,19 +163,16 @@ const JobDetail: React.FC = () => {
 
           <div className="divide-y divide-gray-100">
             {analyzing ? (
-                <div className="p-8 text-center">
-                  <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mx-auto mb-2" />
-                  <p className="text-sm text-gray-500">Analyzing deep profile metrics...</p>
-                </div>
+                <LoadingState
+                  className="p-8 text-center"
+                  spinnerClassName="w-8 h-8 text-indigo-600 animate-spin mx-auto mb-2"
+                  subtitle="Analyzing deep profile metrics..."
+                  subtitleClassName="text-sm text-gray-500"
+                />
             ) : matches.length > 0 ? (
               matches.map((match) => {
                 const candidate = candidates.find(c => c.id === match.candidateId);
                 if (!candidate) return null;
-                
-                // Color coding based on score
-                let scoreColor = 'text-green-600 bg-green-50 ring-green-100';
-                if (match.score < 70) scoreColor = 'text-yellow-600 bg-yellow-50 ring-yellow-100';
-                if (match.score < 50) scoreColor = 'text-red-600 bg-red-50 ring-red-100';
 
                 return (
                   <div key={match.candidateId} className="p-4 hover:bg-gray-50 transition-colors group">
@@ -200,7 +181,7 @@ const JobDetail: React.FC = () => {
                       {/* Left: Score & Profile */}
                       <div className="md:w-1/3 min-w-[250px]">
                         <div className="flex items-start gap-4 mb-3">
-                          <div className={`w-14 h-14 rounded-xl flex flex-col items-center justify-center ring-1 ${scoreColor} flex-shrink-0 shadow-sm`}>
+                          <div className={`w-14 h-14 rounded-xl flex flex-col items-center justify-center ring-1 ${getScoreBadgeClass(match.score)} flex-shrink-0 shadow-sm`}>
                             <span className="text-xl font-extrabold leading-none">{match.score}</span>
                             <span className="text-[9px] uppercase font-bold opacity-75">Match</span>
                           </div>
@@ -212,14 +193,7 @@ const JobDetail: React.FC = () => {
                                     <ExternalLink className="w-4 h-4" />
                                   </a>
                                 </div>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {match.strengths?.map((tag, i) => (
-                                    <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
-                                      <Sparkles className="w-2.5 h-2.5 mr-1 text-indigo-500" />
-                                      {tag}
-                                    </span>
-                                  ))}
-                                </div>
+                                <StrengthTags strengths={match.strengths} variant="strengthIndigo" className="flex flex-wrap gap-1.5" />
                             </div>
                             <p className="text-xs text-gray-500 mb-1">{candidate.title}</p>
                             <div className="flex items-center text-xs text-gray-400">

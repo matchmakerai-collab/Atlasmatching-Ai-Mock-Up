@@ -1,4 +1,8 @@
 import { Job, Candidate, MatchResult, ScoringWeights } from '../types';
+import { wait } from '../utils/async';
+import { isSameCity } from '../utils/location';
+import { randomInt } from '../utils/random';
+import { byScoreDesc } from '../utils/score';
 
 // --- Configuration: Adjustable Weights ---
 const DEFAULT_WEIGHTS: ScoringWeights = {
@@ -64,19 +68,16 @@ const mockSingleScore = (job: Job, candidate: Candidate): MatchResult => {
 
   // 3. Location (Substring match)
   let locationScore = 10;
-  const jobCity = job.location.split(',')[0].trim().toLowerCase();
-  const candidateCity = candidate.location.split(',')[0].trim().toLowerCase();
-  
   if (job.location.includes('Remote') && candidate.location.includes('Remote')) locationScore = 100;
-  else if (candidateCity === jobCity) locationScore = 100;
+  else if (isSameCity(job.location, candidate.location)) locationScore = 100;
   else if (job.location.includes('MN') && candidate.location.includes('MN')) locationScore = 60; // Same state
 
   // 4. Soft Skills & Certs (Randomized for Mock + Title Relevance)
   // If the job title words appear in candidate title, boost soft skills (proxy for "culture fit")
   const titleMatch = job.title.toLowerCase().split(' ').some(w => candidate.title.toLowerCase().includes(w));
   
-  const softSkillsScore = titleMatch ? 85 + Math.floor(Math.random() * 15) : 60 + Math.floor(Math.random() * 30);
-  const certificationsScore = 50 + Math.floor(Math.random() * 50);
+  const softSkillsScore = titleMatch ? 85 + randomInt(15) : 60 + randomInt(30);
+  const certificationsScore = 50 + randomInt(50);
 
   // Calculate Weighted Final Score
   const finalScore = Math.round(
@@ -118,7 +119,7 @@ const mockSingleScore = (job: Job, candidate: Candidate): MatchResult => {
  */
 export const parseResumeWithAI = async (file: File): Promise<Candidate> => {
   // Simulate network delay
-  await new Promise(resolve => setTimeout(resolve, 2000));
+  await wait(2000);
   
   return getMockProfileForFile(file.name);
 };
@@ -129,9 +130,9 @@ export const rankCandidatesWithAI = async (
   weights: ScoringWeights = DEFAULT_WEIGHTS
 ): Promise<MatchResult[]> => {
   // Simulate processing time based on number of candidates
-  await new Promise(resolve => setTimeout(resolve, 800));
+  await wait(800);
 
-  return candidates.map(c => mockSingleScore(job, c)).sort((a, b) => b.score - a.score);
+  return candidates.map(c => mockSingleScore(job, c)).sort(byScoreDesc);
 };
 
 export interface JobMatchResult extends MatchResult {
@@ -147,7 +148,7 @@ export const rankJobsForCandidate = async (
   weights: ScoringWeights = DEFAULT_WEIGHTS
 ): Promise<JobMatchResult[]> => {
   // Simulate processing time
-  await new Promise(resolve => setTimeout(resolve, 1500));
+  await wait(1500);
 
   return jobs.map(job => {
     const score = mockSingleScore(job, candidate);
@@ -156,5 +157,5 @@ export const rankJobsForCandidate = async (
       jobId: job.id, 
       candidateId: candidate.id 
     };
-  }).sort((a, b) => b.score - a.score);
+  }).sort(byScoreDesc);
 };

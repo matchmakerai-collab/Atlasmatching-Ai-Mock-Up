@@ -2,8 +2,11 @@ import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { getJobs, scrapeLiveJobs, loadMoreJobs, updateJobCache, getRecentlyViewed, removeFromRecentlyViewed, clearRecentlyViewed } from '../services/dataService';
 import { Job } from '../types';
 import JobCard from '../components/JobCard';
+import LoadingState from '../components/LoadingState';
 import { Link } from 'react-router-dom';
-import { Search, Filter, Loader2, X, SlidersHorizontal, RefreshCw, CheckCircle2, Terminal, ChevronDown, DownloadCloud, History, Trash2, Cpu } from 'lucide-react';
+import { Search, Filter, X, SlidersHorizontal, RefreshCw, CheckCircle2, Terminal, ChevronDown, DownloadCloud, History, Trash2, Cpu } from 'lucide-react';
+import { wait } from '../utils/async';
+import { getCity } from '../utils/location';
 
 const EXPERIENCE_LEVELS = ['Junior (0-2 yrs)', 'Professional (3-5 yrs)', 'Expert (6+ yrs)'];
 
@@ -46,7 +49,6 @@ const JobList: React.FC = () => {
   }, [scanLogs]);
 
   const addLog = (msg: string) => setScanLogs(prev => [...prev, msg]);
-  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
   const handleScan = async () => {
     setScanning(true);
@@ -87,7 +89,7 @@ const JobList: React.FC = () => {
 
   const filteredJobs = jobs.filter(job => {
     const matchesSearch = !searchTerm || job.title.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesLocation = locationFilter === 'All Markets' || job.location.includes(locationFilter.split(',')[0]);
+    const matchesLocation = locationFilter === 'All Markets' || job.location.includes(getCity(locationFilter));
     const matchesExperience = selectedExperience.length === 0 || selectedExperience.includes(getExperienceLevel(job.yearsExperience));
     const matchesType = selectedTypes.length === 0 || selectedTypes.includes(job.type);
     return matchesSearch && matchesLocation && matchesExperience && matchesType;
@@ -252,10 +254,12 @@ const JobList: React.FC = () => {
 
             <div className="grid grid-cols-1 gap-6">
               {loading ? (
-                <div className="text-center py-20 bg-white rounded-3xl border border-midnight-100">
-                  <Loader2 className="w-8 h-8 text-emerald-500 animate-spin mx-auto mb-4" />
-                  <p className="text-xs font-black text-midnight-400 uppercase tracking-widest">Synchronizing Database...</p>
-                </div>
+                <LoadingState
+                  className="text-center py-20 bg-white rounded-3xl border border-midnight-100"
+                  spinnerClassName="w-8 h-8 text-emerald-500 animate-spin mx-auto mb-4"
+                  subtitle="Synchronizing Database..."
+                  subtitleClassName="text-xs font-black text-midnight-400 uppercase tracking-widest"
+                />
               ) : filteredJobs.length > 0 ? (
                 filteredJobs.map(job => <JobCard key={job.id} job={job} />)
               ) : (

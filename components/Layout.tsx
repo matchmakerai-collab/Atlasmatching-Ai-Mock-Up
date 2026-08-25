@@ -16,6 +16,28 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [uploadState, setUploadState] = useState<'idle' | 'uploading' | 'success'>('idle');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const validateResumeFile = (file: File): string | null => {
+    const extension = file.name.split('.').pop()?.toLowerCase();
+    const allowedMimeTypes: Record<string, string> = {
+      pdf: 'application/pdf',
+      doc: 'application/msword',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      txt: 'text/plain',
+    };
+
+    if (!extension || !Object.prototype.hasOwnProperty.call(allowedMimeTypes, extension)) {
+      return 'Please select a PDF, DOC, DOCX, or TXT file.';
+    }
+    if (file.type && file.type !== allowedMimeTypes[extension]) {
+      return 'The selected file type does not match its extension.';
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      return 'Please select a file smaller than 5MB.';
+    }
+    return null;
+  };
 
   useEffect(() => {
     const currentUser = getCurrentUser();
@@ -25,13 +47,30 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   }, [location.pathname]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setSelectedFile(e.target.files[0]);
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const validationError = validateResumeFile(file);
+    if (validationError) {
+      setSelectedFile(null);
+      setUploadError(validationError);
+      e.target.value = '';
+      return;
     }
+
+    setUploadError(null);
+    setSelectedFile(file);
   };
 
   const handleUpload = async () => {
     if (!selectedFile) return;
+    const validationError = validateResumeFile(selectedFile);
+    if (validationError) {
+      setUploadError(validationError);
+      return;
+    }
+
+    setUploadError(null);
     setUploadState('uploading');
     try {
       const profile = await uploadResume(selectedFile);
@@ -172,7 +211,13 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                 <div className={`border-2 border-dashed rounded-2xl p-10 text-center transition-all ${
                     selectedFile ? 'border-emerald-500 bg-emerald-50/30' : 'border-midnight-100 hover:border-emerald-500'
                   }`}>
-                  <input type="file" className="hidden" id="resume-upload" onChange={handleFileSelect} />
+                  <input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                    className="hidden"
+                    id="resume-upload"
+                    onChange={handleFileSelect}
+                  />
                   <label htmlFor="resume-upload" className="cursor-pointer flex flex-col items-center">
                     {selectedFile ? (
                       <>
@@ -189,6 +234,9 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                     )}
                   </label>
                 </div>
+                {uploadError && (
+                  <p className="text-sm font-bold text-red-600" role="alert">{uploadError}</p>
+                )}
                 <button onClick={handleUpload} disabled={!selectedFile}
                   className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:bg-midnight-100 disabled:text-midnight-300 text-white font-black py-4 rounded-xl transition-all shadow-xl shadow-emerald-500/20 uppercase tracking-widest text-xs"
                 >

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link, Navigate } from 'react-router-dom';
-import { getJobById, getCandidatesForJob, addToRecentlyViewed, getCurrentUser } from '../services/dataService';
+import { getJobById, getCandidatesForJob, addToRecentlyViewed, readCurrentUser } from '../services/dataService';
 import { rankCandidatesWithAI } from '../services/geminiService';
+import { getErrorMessage, logError } from '../services/errors';
+import ErrorNotice from '../components/ErrorNotice';
 import { Job, Candidate, MatchResult } from '../types';
 import { 
   ArrowLeft, MapPin, DollarSign, Calendar, 
@@ -19,39 +21,67 @@ const JobDetail: React.FC = () => {
   
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [matchError, setMatchError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const runAnalysis = async (jobData: Job, candidateData: Candidate[]) => {
+    setAnalyzing(true);
+    setMatchError(null);
+    try {
+      setMatches(await rankCandidatesWithAI(jobData, candidateData));
+    } catch (error) {
+      logError('JobDetail.rankCandidates', error);
+      setMatches([]);
+      setMatchError(getErrorMessage(error, 'Candidate ranking failed.'));
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const fetchData = async () => {
+    setLoading(true);
+    setLoadError(null);
+
+    if (!jobId) {
+      setLoadError('No job was specified in the URL.');
+      setLoading(false);
+      return;
+    }
+
+    const { user, error: userError } = readCurrentUser();
+    setCurrentUser(user);
+    if (userError) logError('JobDetail.readCurrentUser', userError);
+
+    try {
+      const jobData = await getJobById(jobId);
+      setJob(jobData || null);
+
+      if (jobData) {
+        // History is a convenience feature: a storage failure must not block the page.
+        try {
+          addToRecentlyViewed(jobData);
+          setHistoryError(null);
+        } catch (error) {
+          logError('JobDetail.addToRecentlyViewed', error);
+          setHistoryError(getErrorMessage(error, 'Unable to save this job to your history.'));
+        }
+
+        // Immediately fetch candidates (Simulating PDL lookup)
+        const candidateData = await getCandidatesForJob(jobId);
+        setCandidates(candidateData);
+
+        await runAnalysis(jobData, candidateData);
+      }
+    } catch (error) {
+      logError('JobDetail.fetchData', error);
+      setLoadError(getErrorMessage(error, 'Unable to load this job.'));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchData = async () => {
-      if (!jobId) return;
-      
-      const user = getCurrentUser();
-      setCurrentUser(user);
-
-      try {
-        const jobData = await getJobById(jobId);
-        setJob(jobData || null);
-
-        if (jobData) {
-          // Add to recently viewed history
-          addToRecentlyViewed(jobData);
-
-          // Immediately fetch candidates (Simulating PDL lookup)
-          const candidateData = await getCandidatesForJob(jobId);
-          setCandidates(candidateData);
-          
-          // Trigger AI Analysis
-          setAnalyzing(true);
-          const rankedResults = await rankCandidatesWithAI(jobData, candidateData);
-          setMatches(rankedResults);
-          setAnalyzing(false);
-        }
-      } catch (err) {
-        console.error("Failed to load data", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchData();
   }, [jobId]);
 
@@ -59,6 +89,19 @@ const JobDetail: React.FC = () => {
     return (
       <div className="flex h-screen items-center justify-center bg-gray-50">
         <Loader2 className="w-12 h-12 text-primary animate-spin" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="bg-gray-50 min-h-screen py-10">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          <ErrorNotice title="Could not load job" message={loadError} onRetry={fetchData} retryLabel="Retry" />
+          <Link to="/" className="inline-flex items-center text-gray-500 hover:text-primary font-medium">
+            <ArrowLeft className="w-4 h-4 mr-2" /> Back to Job Listings
+          </Link>
+        </div>
       </div>
     );
   }
@@ -88,6 +131,10 @@ const JobDetail: React.FC = () => {
           <ArrowLeft className="w-4 h-4 mr-2" />
           Back to Job Listings
         </Link>
+
+        {historyError && (
+          <ErrorNotice className="mb-6" title="History not saved" message={historyError} />
+        )}
 
         {/* Job Details Card */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-8 mb-8">
@@ -183,6 +230,15 @@ const JobDetail: React.FC = () => {
                   <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mx-auto mb-2" />
                   <p className="text-sm text-gray-500">Analyzing deep profile metrics...</p>
                 </div>
+            ) : matchError ? (
+              <div className="p-4">
+                <ErrorNotice
+                  title="Matching failed"
+                  message={matchError}
+                  onRetry={() => { void runAnalysis(job, candidates); }}
+                  retryLabel="Re-run"
+                />
+              </div>
             ) : matches.length > 0 ? (
               matches.map((match) => {
                 const candidate = candidates.find(c => c.id === match.candidateId);

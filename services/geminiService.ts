@@ -1,4 +1,7 @@
 import { Job, Candidate, MatchResult, ScoringWeights } from '../types';
+import { ValidationError } from './errors';
+
+const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 
 // --- Configuration: Adjustable Weights ---
 const DEFAULT_WEIGHTS: ScoringWeights = {
@@ -117,9 +120,16 @@ const mockSingleScore = (job: Job, candidate: Candidate): MatchResult => {
  * Returns a static profile after a delay.
  */
 export const parseResumeWithAI = async (file: File): Promise<Candidate> => {
+  if (!file || file.size === 0) {
+    throw new ValidationError('The selected file is empty. Please choose a resume file.');
+  }
+  if (file.size > MAX_RESUME_BYTES) {
+    throw new ValidationError('Resume is larger than the 5MB limit. Please upload a smaller file.');
+  }
+
   // Simulate network delay
   await new Promise(resolve => setTimeout(resolve, 2000));
-  
+
   return getMockProfileForFile(file.name);
 };
 
@@ -128,6 +138,8 @@ export const rankCandidatesWithAI = async (
   candidates: Candidate[], 
   weights: ScoringWeights = DEFAULT_WEIGHTS
 ): Promise<MatchResult[]> => {
+  if (!job) throw new ValidationError('Cannot rank candidates without a job.');
+
   // Simulate processing time based on number of candidates
   await new Promise(resolve => setTimeout(resolve, 800));
 
@@ -146,6 +158,8 @@ export const rankJobsForCandidate = async (
   jobs: Job[],
   weights: ScoringWeights = DEFAULT_WEIGHTS
 ): Promise<JobMatchResult[]> => {
+  if (!candidate) throw new ValidationError('Cannot rank jobs without a candidate profile.');
+
   // Simulate processing time
   await new Promise(resolve => setTimeout(resolve, 1500));
 

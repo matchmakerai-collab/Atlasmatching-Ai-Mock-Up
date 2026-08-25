@@ -1,7 +1,9 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
-import { getJobs, scrapeLiveJobs, loadMoreJobs, updateJobCache, getRecentlyViewed, removeFromRecentlyViewed, clearRecentlyViewed } from '../services/dataService';
+import { getJobs, scrapeLiveJobs, loadMoreJobs, updateJobCache, readRecentlyViewed, clearRecentlyViewed } from '../services/dataService';
+import { getErrorMessage, logError } from '../services/errors';
 import { Job } from '../types';
 import JobCard from '../components/JobCard';
+import ErrorNotice from '../components/ErrorNotice';
 import { Link } from 'react-router-dom';
 import { Search, Filter, Loader2, X, SlidersHorizontal, RefreshCw, CheckCircle2, Terminal, ChevronDown, DownloadCloud, History, Trash2, Cpu } from 'lucide-react';
 
@@ -18,10 +20,15 @@ const JobList: React.FC = () => {
   const [recentJobs, setRecentJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const [scanning, setScanning] = useState(false);
   const [scanSuccess, setScanSuccess] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
   const [scanLogs, setScanLogs] = useState<string[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [locationFilter, setLocationFilter] = useState('All Markets');
@@ -30,15 +37,30 @@ const JobList: React.FC = () => {
 
   const logEndRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const fetchJobs = async () => {
+  const fetchJobs = async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
       const data = await getJobs();
       setJobs(data);
       updateJobCache(data);
+    } catch (error) {
+      logError('JobList.fetchJobs', error);
+      setLoadError(getErrorMessage(error, 'Unable to load job listings.'));
+    } finally {
       setLoading(false);
-    };
+    }
+  };
+
+  const loadHistory = () => {
+    const { jobs: history, error } = readRecentlyViewed();
+    setRecentJobs(history);
+    setHistoryError(error ? getErrorMessage(error) : null);
+  };
+
+  useEffect(() => {
     fetchJobs();
-    setRecentJobs(getRecentlyViewed());
+    loadHistory();
   }, []);
 
   useEffect(() => {
@@ -51,6 +73,7 @@ const JobList: React.FC = () => {
   const handleScan = async () => {
     setScanning(true);
     setScanSuccess(false);
+    setScanError(null);
     setScanLogs([]);
     try {
       addLog("> INITIALIZING ATLASMATCHER SCAN ENGINE...");
@@ -69,19 +92,38 @@ const JobList: React.FC = () => {
       updateJobCache(newJobs);
       setScanSuccess(true);
       await wait(1200);
-      setScanning(false);
     } catch (error) {
-      addLog("> FATAL ERROR: CONNECTION INTERRUPTED.");
+      const message = getErrorMessage(logError('JobList.handleScan', error), 'Scan failed.');
+      addLog(`> FATAL ERROR: ${message.toUpperCase()}`);
+      setScanError(message);
+      await wait(1500);
+    } finally {
+      setScanning(false);
     }
   };
 
   const handleLoadMore = async () => {
     setLoadingMore(true);
+    setLoadMoreError(null);
     try {
       const updatedJobs = await loadMoreJobs();
       setJobs(updatedJobs);
+    } catch (error) {
+      logError('JobList.handleLoadMore', error);
+      setLoadMoreError(getErrorMessage(error, 'Unable to load more jobs.'));
     } finally {
       setLoadingMore(false);
+    }
+  };
+
+  const handleClearHistory = () => {
+    try {
+      clearRecentlyViewed();
+      setRecentJobs([]);
+      setHistoryError(null);
+    } catch (error) {
+      logError('JobList.handleClearHistory', error);
+      setHistoryError(getErrorMessage(error, 'Unable to clear scan history.'));
     }
   };
 
@@ -182,6 +224,16 @@ const JobList: React.FC = () => {
             </button>
           </div>
 
+          {scanError && (
+            <ErrorNotice
+              className="mt-8"
+              title="Scan failed"
+              message={scanError}
+              onRetry={handleScan}
+              retryLabel="Rescan"
+            />
+          )}
+
           <div className="flex justify-center gap-4 mt-8">
             <button onClick={handleScan} disabled={scanning}
               className="flex items-center gap-2 px-6 py-3 rounded-full font-black text-[10px] uppercase tracking-widest bg-white border border-midnight-200 text-midnight-800 hover:border-emerald-500 hover:text-emerald-600 transition-all shadow-sm">
@@ -231,7 +283,7 @@ const JobList: React.FC = () => {
                   <h2 className="text-xs font-black text-midnight-900 uppercase tracking-widest flex items-center gap-2">
                     <History className="w-4 h-4 text-emerald-500" /> Previous Scans
                   </h2>
-                  <button onClick={() => { clearRecentlyViewed(); setRecentJobs([]); }} className="text-[10px] font-bold text-midnight-300 hover:text-red-500 uppercase tracking-widest">Clear Log</button>
+                  <button onClick={handleClearHistory} className="text-[10px] font-bold text-midnight-300 hover:text-red-500 uppercase tracking-widest">Clear Log</button>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {recentJobs.map(job => (
@@ -250,8 +302,19 @@ const JobList: React.FC = () => {
               </h2>
             </div>
 
+            {historyError && (
+              <ErrorNotice className="mb-8" title="Scan history" message={historyError} />
+            )}
+
             <div className="grid grid-cols-1 gap-6">
-              {loading ? (
+              {loadError ? (
+                <ErrorNotice
+                  title="Could not load jobs"
+                  message={loadError}
+                  onRetry={fetchJobs}
+                  retryLabel="Retry"
+                />
+              ) : loading ? (
                 <div className="text-center py-20 bg-white rounded-3xl border border-midnight-100">
                   <Loader2 className="w-8 h-8 text-emerald-500 animate-spin mx-auto mb-4" />
                   <p className="text-xs font-black text-midnight-400 uppercase tracking-widest">Synchronizing Database...</p>
@@ -263,6 +326,14 @@ const JobList: React.FC = () => {
                   <h3 className="text-sm font-black text-midnight-900 uppercase tracking-widest mb-2">Zero Matches Found</h3>
                   <p className="text-midnight-400 text-xs font-medium">Adjust scan parameters to widen search radius.</p>
                 </div>
+              )}
+              {loadMoreError && (
+                <ErrorNotice
+                  title="Could not load more"
+                  message={loadMoreError}
+                  onRetry={handleLoadMore}
+                  retryLabel="Retry"
+                />
               )}
               {filteredJobs.length > 0 && (
                 <button onClick={handleLoadMore} disabled={loadingMore} className="mt-10 w-full py-5 bg-midnight-950 text-white rounded-2xl font-black uppercase tracking-[0.2em] text-[10px] shadow-2xl shadow-midnight-900/40 hover:bg-midnight-900 transition-all">

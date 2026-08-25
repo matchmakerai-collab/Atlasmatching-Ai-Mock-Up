@@ -1,5 +1,7 @@
 import { Job, Candidate } from '../types';
 import { parseResumeWithAI } from './geminiService';
+import { ValidationError, logError, toError } from './errors';
+import { readJson, removeItem, writeJson } from './storage';
 
 export class ScrapeError extends Error {
   public type: 'NETWORK_ERROR' | 'PARSING_ERROR' | 'RATE_LIMIT' | 'UNKNOWN';
@@ -17,16 +19,17 @@ async function retryOperation<T>(
   maxRetries: number = 3, 
   baseDelay: number = 800
 ): Promise<T> {
-  let lastError: any;
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+  let lastError: Error = new ScrapeError('Operation was never attempted.', 'UNKNOWN');
+  for (let attempt = 1; attempt <= Math.max(maxRetries, 1); attempt++) {
     try {
       return await operation();
-    } catch (error: any) {
-      lastError = error;
-      if (error instanceof ScrapeError && error.type === 'PARSING_ERROR') throw error;
-      if (attempt === maxRetries) break;
-      const delay = baseDelay * Math.pow(2, attempt - 1);
-      await wait(delay);
+    } catch (error: unknown) {
+      lastError = toError(error);
+      // Parsing failures are deterministic; retrying cannot help.
+      if (lastError instanceof ScrapeError && lastError.type === 'PARSING_ERROR') throw lastError;
+      logError(`retryOperation attempt ${attempt}/${maxRetries}`, lastError);
+      if (attempt >= maxRetries) break;
+      await wait(baseDelay * Math.pow(2, attempt - 1));
     }
   }
   throw lastError;
@@ -106,6 +109,7 @@ export const loadMoreJobs = async (): Promise<Job[]> => {
 };
 
 export const getJobById = async (id: string): Promise<Job | undefined> => {
+  if (!id) throw new ValidationError('A job id is required to load a job.');
   return _cachedAllJobs.find(j => j.id === id);
 };
 
@@ -115,29 +119,58 @@ export const updateJobCache = (jobs: Job[]) => {
 
 // --- History Logic ---
 const HISTORY_KEY = 'atlasmatcher_history';
-export const getRecentlyViewed = (): Job[] => {
-  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch { return []; }
+
+const asJobList = (value: unknown): Job[] => {
+  if (!Array.isArray(value)) throw new ValidationError('Stored job history is not a list.');
+  return value.filter((entry): entry is Job =>
+    typeof entry === 'object' && entry !== null && typeof (entry as Job).id === 'string'
+  );
 };
+
+const asCandidate = (value: unknown): Candidate => {
+  if (typeof value !== 'object' || value === null || typeof (value as Candidate).id !== 'string') {
+    throw new ValidationError('Stored profile is not a valid candidate.');
+  }
+  return value as Candidate;
+};
+
+/**
+ * Reads the view history. Storage problems are reported alongside the data so
+ * callers can surface them instead of silently rendering an empty list.
+ */
+export const readRecentlyViewed = (): { jobs: Job[]; error: Error | null } => {
+  const { value, error } = readJson(HISTORY_KEY, asJobList);
+  return { jobs: value ?? [], error };
+};
+
+export const getRecentlyViewed = (): Job[] => readRecentlyViewed().jobs;
+
 export const addToRecentlyViewed = (job: Job) => {
-  const current = getRecentlyViewed();
-  const updated = [job, ...current.filter(j => j.id !== job.id)].slice(0, 5);
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(updated));
+  const updated = [job, ...getRecentlyViewed().filter(j => j.id !== job.id)].slice(0, 5);
+  writeJson(HISTORY_KEY, updated);
 };
+
 export const removeFromRecentlyViewed = (jobId: string) => {
-  const updated = getRecentlyViewed().filter(j => j.id !== jobId);
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(updated));
+  writeJson(HISTORY_KEY, getRecentlyViewed().filter(j => j.id !== jobId));
 };
-export const clearRecentlyViewed = () => localStorage.removeItem(HISTORY_KEY);
+
+export const clearRecentlyViewed = () => removeItem(HISTORY_KEY);
 
 // --- User Logic ---
 const USER_KEY = 'atlasmatcher_user';
-export const getCurrentUser = (): Candidate | null => {
-  try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; }
+
+export const readCurrentUser = (): { user: Candidate | null; error: Error | null } => {
+  const { value, error } = readJson(USER_KEY, asCandidate);
+  return { user: value, error };
 };
-export const clearCurrentUser = () => localStorage.removeItem(USER_KEY);
+
+export const getCurrentUser = (): Candidate | null => readCurrentUser().user;
+
+export const clearCurrentUser = () => removeItem(USER_KEY);
+
 export const uploadResume = async (file: File): Promise<Candidate> => {
   const profile = await parseResumeWithAI(file);
-  localStorage.setItem(USER_KEY, JSON.stringify(profile));
+  writeJson(USER_KEY, profile);
   return profile;
 };
 

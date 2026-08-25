@@ -115,8 +115,81 @@ export const updateJobCache = (jobs: Job[]) => {
 
 // --- History Logic ---
 const HISTORY_KEY = 'atlasmatcher_history';
+const isRecord = (value: unknown): value is Record<string, unknown> => (
+  typeof value === 'object' && value !== null
+);
+
+const stringArray = (value: unknown): string[] => (
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+);
+
+const normalizeJob = (value: unknown): Job | null => {
+  if (!isRecord(value)
+    || typeof value.id !== 'string'
+    || typeof value.title !== 'string'
+    || typeof value.company !== 'string'
+    || typeof value.location !== 'string'
+    || typeof value.payRate !== 'string'
+    || typeof value.postedDate !== 'string'
+    || typeof value.type !== 'string'
+    || typeof value.description !== 'string'
+    || typeof value.yearsExperience !== 'number'
+    || !Number.isFinite(value.yearsExperience)) {
+    return null;
+  }
+
+  return {
+    id: value.id,
+    title: value.title,
+    company: value.company,
+    location: value.location,
+    payRate: value.payRate,
+    postedDate: value.postedDate,
+    type: value.type,
+    description: value.description,
+    requirements: stringArray(value.requirements),
+    skills: stringArray(value.skills),
+    yearsExperience: value.yearsExperience,
+    ...(typeof value.isNew === 'boolean' ? { isNew: value.isNew } : {}),
+  };
+};
+
+const normalizeCandidate = (value: unknown): Candidate | null => {
+  if (!isRecord(value)
+    || typeof value.id !== 'string'
+    || typeof value.name !== 'string'
+    || typeof value.title !== 'string'
+    || typeof value.location !== 'string'
+    || typeof value.experienceYears !== 'number'
+    || !Number.isFinite(value.experienceYears)
+    || typeof value.profileUrl !== 'string'
+    || typeof value.bio !== 'string'
+    || (value.currentEmployer !== undefined && typeof value.currentEmployer !== 'string')) {
+    return null;
+  }
+
+  return {
+    id: value.id,
+    name: value.name,
+    title: value.title,
+    location: value.location,
+    skills: stringArray(value.skills),
+    experienceYears: value.experienceYears,
+    profileUrl: value.profileUrl,
+    bio: value.bio,
+    ...(typeof value.currentEmployer === 'string' ? { currentEmployer: value.currentEmployer } : {}),
+  };
+};
+
 export const getRecentlyViewed = (): Job[] => {
-  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch { return []; }
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    return Array.isArray(parsed)
+      ? parsed.map(normalizeJob).filter((job): job is Job => job !== null)
+      : [];
+  } catch {
+    return [];
+  }
 };
 export const addToRecentlyViewed = (job: Job) => {
   const current = getRecentlyViewed();
@@ -132,7 +205,12 @@ export const clearRecentlyViewed = () => localStorage.removeItem(HISTORY_KEY);
 // --- User Logic ---
 const USER_KEY = 'atlasmatcher_user';
 export const getCurrentUser = (): Candidate | null => {
-  try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; }
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+    return normalizeCandidate(parsed);
+  } catch {
+    return null;
+  }
 };
 export const clearCurrentUser = () => localStorage.removeItem(USER_KEY);
 export const uploadResume = async (file: File): Promise<Candidate> => {

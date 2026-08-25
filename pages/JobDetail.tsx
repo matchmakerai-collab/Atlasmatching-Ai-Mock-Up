@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams, Link, Navigate } from 'react-router-dom';
 import { getJobById, getCandidatesForJob, addToRecentlyViewed, getCurrentUser } from '../services/dataService';
 import { rankCandidatesWithAI } from '../services/geminiService';
+import { getSafeHref } from '../utils/url';
 import { Job, Candidate, MatchResult } from '../types';
 import { 
   ArrowLeft, MapPin, DollarSign, Calendar, 
@@ -208,7 +209,7 @@ const JobDetail: React.FC = () => {
                             <div className="flex flex-col gap-1 mb-1">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <h4 className="font-bold text-gray-900 truncate leading-tight">{candidate.name}</h4>
-                                  <a href={candidate.profileUrl} className="text-gray-400 hover:text-indigo-600 ml-auto" title="View Profile">
+                                  <a href={getSafeHref(candidate.profileUrl)} rel="noopener noreferrer" className="text-gray-400 hover:text-indigo-600 ml-auto" title="View Profile">
                                     <ExternalLink className="w-4 h-4" />
                                   </a>
                                 </div>

@@ -15,6 +15,6 @@ View your app in AI Studio: https://ai.studio/apps/drive/1ix3kBqaQnwxB1c7_WSGuCl
 
 1. Install dependencies:
    `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
+2. `.env.local` is gitignored and must never be committed. Vite environment variables are included in the client bundle, so a real Gemini key must be called through a backend proxy rather than embedded in this static app; the app currently uses mock scoring only (`services/geminiService.ts`) and makes no Gemini calls.
 3. Run the app:
    `npm run dev`

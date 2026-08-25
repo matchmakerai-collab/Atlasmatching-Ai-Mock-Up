@@ -15,6 +15,7 @@ View your app in AI Studio: https://ai.studio/apps/drive/1ix3kBqaQnwxB1c7_WSGuCl
 
 1. Install dependencies:
    `npm install`
-2. `.env.local` is gitignored and must never be committed. Vite environment variables are included in the client bundle, so a real Gemini key must be called through a backend proxy rather than embedded in this static app; the app currently uses mock scoring only (`services/geminiService.ts`) and makes no Gemini calls.
+2. No API key is needed: the app uses mock scoring only (`services/geminiService.ts`) and makes no Gemini calls.
+   If you add real Gemini calls, do not put the key in `.env.local` — Vite inlines environment variables into the client bundle, so the key must stay behind a backend proxy. `.env*` files are gitignored and must never be committed.
 3. Run the app:
    `npm run dev`

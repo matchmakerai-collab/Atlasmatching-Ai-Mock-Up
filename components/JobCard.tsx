@@ -2,6 +2,7 @@ import React from 'react';
 import { Job } from '../types';
 import { MapPin, Clock, DollarSign, ChevronRight, Sparkles, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { TagList } from './Tag';
 
 interface JobCardProps {
   job: Job;
@@ -57,13 +58,7 @@ const JobCard: React.FC<JobCardProps> = ({ job }) => {
         </div>
       </div>
 
-      <div className="mt-6 pt-5 border-t border-midnight-50 flex flex-wrap gap-2">
-        {job.skills.map((skill, index) => (
-          <span key={index} className="px-3 py-1 bg-midnight-50 text-midnight-800 text-[10px] font-bold rounded-full uppercase tracking-tighter">
-            {skill}
-          </span>
-        ))}
-      </div>
+      <TagList labels={job.skills} variant="skillMidnight" className="mt-6 pt-5 border-t border-midnight-50 flex flex-wrap gap-2" />
 
       <div className="absolute right-4 bottom-4 opacity-0 group-hover:opacity-100 transition-all translate-x-2 group-hover:translate-x-0">
         <div className="w-8 h-8 rounded-full bg-emerald-50 flex items-center justify-center">

@@ -1,5 +1,8 @@
 import { Job, Candidate } from '../types';
 import { parseResumeWithAI } from './geminiService';
+import { wait, resolveAfter } from '../utils/async';
+import { readJson, writeJson, removeKey } from '../utils/storage';
+import { randomBetween, randomInt, randomItem } from '../utils/random';
 
 export class ScrapeError extends Error {
   public type: 'NETWORK_ERROR' | 'PARSING_ERROR' | 'RATE_LIMIT' | 'UNKNOWN';
@@ -9,8 +12,6 @@ export class ScrapeError extends Error {
     this.type = type;
   }
 }
-
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function retryOperation<T>(
   operation: () => Promise<T>, 
@@ -50,19 +51,19 @@ const COMPANIES = [
 ];
 
 const generateRandomJob = (id: string, isNew: boolean = false): Job => {
-  const title = BASE_TITLES[Math.floor(Math.random() * BASE_TITLES.length)];
-  const location = ATLAS_LOCATIONS[Math.floor(Math.random() * ATLAS_LOCATIONS.length)];
-  const company = COMPANIES[Math.floor(Math.random() * COMPANIES.length)];
-  const payMin = 22 + Math.floor(Math.random() * 25);
-  const payMax = payMin + 5 + Math.floor(Math.random() * 15);
+  const title = randomItem(BASE_TITLES);
+  const location = randomItem(ATLAS_LOCATIONS);
+  const company = randomItem(COMPANIES);
+  const payMin = 22 + randomInt(25);
+  const payMax = payMin + 5 + randomInt(15);
   
   let postedDate = 'Recently Updated';
   if (!isNew) {
-    const daysAgo = Math.floor(Math.random() * 10);
+    const daysAgo = randomInt(10);
     postedDate = daysAgo === 0 ? 'Today' : `${daysAgo}d ago`;
   }
   
-  const skills = [title.split(' ')[0], 'Critical Thinking', 'Strategic Planning', 'Process Optimization'].slice(0, 3 + Math.floor(Math.random() * 2));
+  const skills = [title.split(' ')[0], 'Critical Thinking', 'Strategic Planning', 'Process Optimization'].slice(0, 3 + randomInt(2));
 
   return {
     id,
@@ -79,7 +80,7 @@ const generateRandomJob = (id: string, isNew: boolean = false): Job => {
       'Advanced problem solving capabilities'
     ],
     skills,
-    yearsExperience: 2 + Math.floor(Math.random() * 6),
+    yearsExperience: randomBetween(2, 7),
     isNew
   };
 };
@@ -87,7 +88,7 @@ const generateRandomJob = (id: string, isNew: boolean = false): Job => {
 let _cachedAllJobs: Job[] = Array.from({ length: 40 }, (_, i) => generateRandomJob(`init-${i}`, false));
 
 export const getJobs = async (): Promise<Job[]> => {
-  return new Promise((resolve) => setTimeout(() => resolve(_cachedAllJobs), 400));
+  return resolveAfter(_cachedAllJobs, 400);
 };
 
 export const scrapeLiveJobs = async (): Promise<Job[]> => {
@@ -102,7 +103,7 @@ export const scrapeLiveJobs = async (): Promise<Job[]> => {
 export const loadMoreJobs = async (): Promise<Job[]> => {
   const newBatch = Array.from({ length: 30 }, (_, i) => generateRandomJob(`batch-${Date.now()}-${i}`, false));
   _cachedAllJobs = [..._cachedAllJobs, ...newBatch];
-  return new Promise((resolve) => setTimeout(() => resolve(_cachedAllJobs), 600));
+  return resolveAfter(_cachedAllJobs, 600);
 };
 
 export const getJobById = async (id: string): Promise<Job | undefined> => {
@@ -115,37 +116,29 @@ export const updateJobCache = (jobs: Job[]) => {
 
 // --- History Logic ---
 const HISTORY_KEY = 'atlasmatcher_history';
-export const getRecentlyViewed = (): Job[] => {
-  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch { return []; }
-};
+export const getRecentlyViewed = (): Job[] => readJson<Job[]>(HISTORY_KEY, []);
 export const addToRecentlyViewed = (job: Job) => {
   const current = getRecentlyViewed();
-  const updated = [job, ...current.filter(j => j.id !== job.id)].slice(0, 5);
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(updated));
+  writeJson(HISTORY_KEY, [job, ...current.filter(j => j.id !== job.id)].slice(0, 5));
 };
 export const removeFromRecentlyViewed = (jobId: string) => {
-  const updated = getRecentlyViewed().filter(j => j.id !== jobId);
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(updated));
+  writeJson(HISTORY_KEY, getRecentlyViewed().filter(j => j.id !== jobId));
 };
-export const clearRecentlyViewed = () => localStorage.removeItem(HISTORY_KEY);
+export const clearRecentlyViewed = () => removeKey(HISTORY_KEY);
 
 // --- User Logic ---
 const USER_KEY = 'atlasmatcher_user';
-export const getCurrentUser = (): Candidate | null => {
-  try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; }
-};
-export const clearCurrentUser = () => localStorage.removeItem(USER_KEY);
+export const getCurrentUser = (): Candidate | null => readJson<Candidate | null>(USER_KEY, null);
+export const clearCurrentUser = () => removeKey(USER_KEY);
 export const uploadResume = async (file: File): Promise<Candidate> => {
   const profile = await parseResumeWithAI(file);
-  localStorage.setItem(USER_KEY, JSON.stringify(profile));
+  writeJson(USER_KEY, profile);
   return profile;
 };
 
 export const getCandidatesForJob = async (jobId: string): Promise<Candidate[]> => {
-  return new Promise((resolve) => {
-    setTimeout(() => resolve([
-      { id: 'c1', name: 'Alex Sterling', title: 'Senior Operations Specialist', location: 'Spokane, WA', skills: ['Lean Six Sigma', 'Project Management'], experienceYears: 8, profileUrl: '#', bio: 'Proven leader in industrial operations.' },
-      { id: 'c2', name: 'Jordan Vance', title: 'Logistics Lead', location: 'Boise, ID', skills: ['WMS', 'Supply Chain'], experienceYears: 5, profileUrl: '#', bio: 'Dedicated logistics professional.' }
-    ]), 600);
-  });
+  return resolveAfter<Candidate[]>([
+    { id: 'c1', name: 'Alex Sterling', title: 'Senior Operations Specialist', location: 'Spokane, WA', skills: ['Lean Six Sigma', 'Project Management'], experienceYears: 8, profileUrl: '#', bio: 'Proven leader in industrial operations.' },
+    { id: 'c2', name: 'Jordan Vance', title: 'Logistics Lead', location: 'Boise, ID', skills: ['WMS', 'Supply Chain'], experienceYears: 5, profileUrl: '#', bio: 'Dedicated logistics professional.' }
+  ], 600);
 };

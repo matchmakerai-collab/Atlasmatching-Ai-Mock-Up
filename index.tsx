@@ -1,7 +1,16 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import ErrorBoundary from './components/ErrorBoundary';
+import { logError } from './services/errors';
 import './index.css';
+
+window.addEventListener('unhandledrejection', (event) => {
+  logError('unhandledrejection', event.reason);
+});
+window.addEventListener('error', (event) => {
+  logError('window.error', event.error ?? event.message);
+});
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -11,6 +20,8 @@ if (!rootElement) {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>
 );

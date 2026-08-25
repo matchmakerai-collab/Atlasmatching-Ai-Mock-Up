@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Briefcase, UploadCloud, X, Loader2, CheckCircle2, FileText, LogOut, Sparkles, LayoutGrid } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { getCurrentUser, uploadResume, clearCurrentUser } from '../services/dataService';
+import { readCurrentUser, uploadResume, clearCurrentUser } from '../services/dataService';
+import { getErrorMessage, logError } from '../services/errors';
+import ErrorNotice from './ErrorNotice';
 import { Candidate } from '../types';
 
 interface LayoutProps {
@@ -16,15 +18,22 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [uploadState, setUploadState] = useState<'idle' | 'uploading' | 'success'>('idle');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
 
   useEffect(() => {
-    const currentUser = getCurrentUser();
-    if (currentUser) {
-      setUser(currentUser);
+    const { user: currentUser, error } = readCurrentUser();
+    setUser(currentUser);
+    if (error) {
+      logError('Layout.readCurrentUser', error);
+      setSessionError(getErrorMessage(error, 'Your saved session could not be restored.'));
+    } else {
+      setSessionError(null);
     }
   }, [location.pathname]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploadError(null);
     if (e.target.files && e.target.files[0]) {
       setSelectedFile(e.target.files[0]);
     }
@@ -33,6 +42,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   const handleUpload = async () => {
     if (!selectedFile) return;
     setUploadState('uploading');
+    setUploadError(null);
     try {
       const profile = await uploadResume(selectedFile);
       setUser(profile);
@@ -44,13 +54,20 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         navigate('/my-matches');
       }, 1500);
     } catch (error) {
-      console.error("Upload failed", error);
+      logError('Layout.handleUpload', error);
+      setUploadError(getErrorMessage(error, 'Resume analysis failed. Please try again.'));
       setUploadState('idle');
     }
   };
 
   const handleSignOut = () => {
-    clearCurrentUser();
+    try {
+      clearCurrentUser();
+      setSessionError(null);
+    } catch (error) {
+      logError('Layout.handleSignOut', error);
+      setSessionError(getErrorMessage(error, 'Unable to clear your saved session.'));
+    }
     setUser(null);
     navigate('/');
   };
@@ -98,6 +115,12 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
           </div>
         </div>
       </header>
+
+      {sessionError && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full mt-4">
+          <ErrorNotice title="Session" message={sessionError} />
+        </div>
+      )}
 
       <main className="flex-grow">
         {children}
@@ -169,6 +192,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
               </div>
             ) : (
               <div className="space-y-6">
+                {uploadError && <ErrorNotice title="Upload failed" message={uploadError} />}
                 <div className={`border-2 border-dashed rounded-2xl p-10 text-center transition-all ${
                     selectedFile ? 'border-emerald-500 bg-emerald-50/30' : 'border-midnight-100 hover:border-emerald-500'
                   }`}>

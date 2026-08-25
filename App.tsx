@@ -4,6 +4,7 @@ import JobList from './pages/JobList';
 import JobDetail from './pages/JobDetail';
 import CandidateMatches from './pages/CandidateMatches';
 import Layout from './components/Layout';
+import ErrorBoundary from './components/ErrorBoundary';
 
 const ScrollToTop = () => {
   const { pathname } = useLocation();
@@ -20,13 +21,15 @@ const App: React.FC = () => {
     <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <ScrollToTop />
       <Layout>
-        <Routes>
-          <Route path="/" element={<JobList />} />
-          <Route path="/job/:jobId" element={<JobDetail />} />
-          <Route path="/my-matches" element={<CandidateMatches />} />
-          {/* Catch-all route: Redirects any unknown URL back to the main Job List */}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <ErrorBoundary>
+          <Routes>
+            <Route path="/" element={<JobList />} />
+            <Route path="/job/:jobId" element={<JobDetail />} />
+            <Route path="/my-matches" element={<CandidateMatches />} />
+            {/* Catch-all route: Redirects any unknown URL back to the main Job List */}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </ErrorBoundary>
       </Layout>
     </Router>
   );

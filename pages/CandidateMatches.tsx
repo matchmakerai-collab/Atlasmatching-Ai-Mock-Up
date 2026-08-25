@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate, Link } from 'react-router-dom';
-import { getCurrentUser, getJobs } from '../services/dataService';
+import { readCurrentUser, getJobs } from '../services/dataService';
 import { rankJobsForCandidate, JobMatchResult } from '../services/geminiService';
+import { getErrorMessage, logError } from '../services/errors';
+import ErrorNotice from '../components/ErrorNotice';
 import { Candidate, Job } from '../types';
 import { Loader2, Sparkles, MapPin, DollarSign, ArrowRight, UserCheck } from 'lucide-react';
 
@@ -9,11 +11,18 @@ const CandidateMatches: React.FC = () => {
   const [user, setUser] = useState<Candidate | null>(null);
   const [matches, setMatches] = useState<{ job: Job; match: JobMatchResult }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const fetchMatches = async () => {
-      const currentUser = getCurrentUser();
+  const fetchMatches = async () => {
+      setLoading(true);
+      setError(null);
+
+      const { user: currentUser, error: userError } = readCurrentUser();
       if (!currentUser) {
+        if (userError) {
+          logError('CandidateMatches.readCurrentUser', userError);
+          setError(getErrorMessage(userError, 'Your saved profile could not be read. Please upload your resume again.'));
+        }
         setLoading(false);
         return;
       }
@@ -34,17 +43,20 @@ const CandidateMatches: React.FC = () => {
         }).filter(item => item !== null) as { job: Job; match: JobMatchResult }[];
 
         setMatches(displayData);
-      } catch (error) {
-        console.error("Error matching jobs", error);
+      } catch (err) {
+        logError('CandidateMatches.fetchMatches', err);
+        setMatches([]);
+        setError(getErrorMessage(err, 'Unable to match jobs to your profile.'));
       } finally {
         setLoading(false);
       }
-    };
+  };
 
+  useEffect(() => {
     fetchMatches();
   }, []);
 
-  if (!loading && !user) {
+  if (!loading && !user && !error) {
     return <Navigate to="/" replace />;
   }
 
@@ -82,6 +94,16 @@ const CandidateMatches: React.FC = () => {
             <Loader2 className="w-12 h-12 text-primary animate-spin mb-4" />
             <h2 className="text-xl font-semibold text-gray-900">Finding your perfect fit...</h2>
             <p className="text-gray-500">Comparing your skills against our open positions.</p>
+          </div>
+        ) : error ? (
+          <div className="space-y-6">
+            <ErrorNotice
+              title="Matching failed"
+              message={error}
+              onRetry={user ? fetchMatches : undefined}
+              retryLabel="Retry"
+            />
+            <Link to="/" className="text-primary hover:underline inline-block">Browse all jobs</Link>
           </div>
         ) : (
           <div className="space-y-6">
